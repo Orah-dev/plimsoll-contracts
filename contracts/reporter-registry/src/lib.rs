@@ -37,14 +37,6 @@ contractmeta!(
     val = "https://github.com/plimsoll-protocol/plimsoll-contracts"
 );
 
-    contract, contracterror, contractevent, contractimpl, contracttype, panic_with_error,
-    token::TokenClient, Address, Bytes, BytesN, ContractExecutable, Env, String, Symbol,
-    contract, contracterror, contractevent, contractimpl, contracttype, panic_with_error, Address,
-    Bytes, BytesN, ContractExecutable, Env, String, Symbol, Vec,
-    contract, contracterror, contractevent, contractimpl, contracttype, panic_with_error,
-    token::TokenClient, Address, Bytes, BytesN, ContractExecutable, Env, String, Symbol,
-};
-
 const MAX_NAME_LEN: u32 = 64;
 const MAX_WEBSITE_URI_LEN: u32 = 256;
 const MAX_CONTACT_HASH_LEN: u32 = 64;
