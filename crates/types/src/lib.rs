@@ -48,7 +48,16 @@ pub const MAX_PLAUSIBLE_BPS: u32 = 1_000_000;
 /// it. The registry stores the setting; the coverage ledger applies it when a
 /// reporter posts a figure for an asset for the first time.
 pub const DEFAULT_MAX_REPORTERS_PER_ASSET: u32 = 20;
-/// Category tag grouping reporters by specialization.
+/// Most category tags one reporter may hold at once. The registry stores
+/// self-assigned `Symbol` tags; this constant is the shared cap.
+pub const MAX_REPORTER_TAGS: u32 = 5;
+
+/// Default grace window in ledgers: one day at a 5-second close time.
+/// While figures are past `max_age` but inside this window, `is_covered`
+/// reports `Stale` instead of `Uncovered`.
+pub const DEFAULT_GRACE_LEDGERS: u32 = DAY_IN_LEDGERS;
+
+/// Category tag that groups reporters by specialization.
 #[contracttype]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(u32)]
@@ -57,15 +66,6 @@ pub enum Category {
     Auditor = 2,
     Transcriber = 3,
     SupplyPoster = 4,
-}
-
-/// Certification status for coverage verification.
-#[contracttype]
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct CoveredInfo {
-    pub tier: Tier,
-    pub category: Category,
-    pub certified_at: u64,
 }
 
 /// What a registered address is allowed to say.
@@ -125,6 +125,18 @@ pub enum Tier {
 impl Tier {
     /// All tiers, strongest first.
     pub const ALL_DESC: [Tier; 3] = [Tier::AuditorSigned, Tier::IssuerSigned, Tier::Transcribed];
+}
+
+impl Category {
+    /// The default category tag for a registry role.
+    pub fn for_role(role: Role) -> Category {
+        match role {
+            Role::Auditor => Category::Auditor,
+            Role::Transcriber => Category::Transcriber,
+            Role::SupplyPoster => Category::SupplyPoster,
+            Role::Watcher => Category::General,
+        }
+    }
 }
 
 #[contracttype]
@@ -256,6 +268,13 @@ pub struct StaleInfo {
     pub age_ledgers: u32,
 }
 
+/// The ratio carried by a `CoverageStatus::Covered` answer.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct CoveredInfo {
+    pub bps: u32,
+}
+
 /// Why an asset is or is not covered, ready to render without a second call.
 /// The precedence is Paused, then Stale, then Uncovered, then Covered.
 #[contracttype]
@@ -268,7 +287,41 @@ pub enum CoverageStatus {
     /// No figure exists yet, or fresh figures are below the requested minimum.
     Uncovered,
     /// The ledger's incident switch is on.
-    Paused,}
+    Paused,
+}
+
+/// Extra seconds that figures stay usable as `Stale` past `max_age` when the
+/// ledger's TTL grace window is `grace_ledgers`. One ledger is
+/// [`SECONDS_PER_LEDGER`] seconds.
+pub fn grace_seconds(grace_ledgers: u32) -> u64 {
+    (grace_ledgers as u64).saturating_mul(SECONDS_PER_LEDGER)
+}
+
+/// A certification that an asset met a coverage policy at a point in time.
+///
+/// The certification binds the policy, the ratio at certification time and a
+/// digest of the figures it was issued from, so a holder can check it without
+/// a second call to the ledger. `expires_at` is the end of the grace window.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct CoverageCertification {
+    pub sac: Address,
+    pub min_bps: u32,
+    pub max_age: u64,
+    pub min_tier: Tier,
+    pub bps: u32,
+    pub certified_at: u64,
+    pub expires_at: u64,
+    pub digest: BytesN<32>,
+}
+
+impl CoverageCertification {
+    /// The certification holds while `now <= expires_at` and its recorded
+    /// ratio still meets `min_bps`.
+    pub fn is_valid(&self, now: u64) -> bool {
+        now <= self.expires_at && self.bps >= self.min_bps
+    }
+}
 
 /// A proposed contract upgrade and the first ledger at which it may execute.
 #[contracttype]
@@ -356,7 +409,13 @@ pub trait SupplyTokenInterface {
 pub trait CoverageLedgerInterface {
     fn get_supply(env: Env, sac: Address) -> Option<SupplySnapshot>;
     fn coverage(env: Env, sac: Address, min_tier: Tier) -> Option<Coverage>;
-    fn is_covered(env: Env, sac: Address, min_bps: u32, max_age: u64, min_tier: Tier, grace_period: u64) -> CoverageStatus;
+    fn is_covered(
+        env: Env,
+        sac: Address,
+        min_bps: u32,
+        max_age: u64,
+        min_tier: Tier,
+    ) -> CoverageStatus;
     fn get_coverage_history(env: Env, sac: Address, limit: u32) -> Vec<CoverageSnapshot>;
     fn is_covered_at(
         env: Env,
