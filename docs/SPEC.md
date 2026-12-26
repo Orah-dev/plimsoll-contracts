@@ -58,6 +58,8 @@ it exists to show the integration in about 100 lines.
 | `CoveredInfo` | struct | `bps: u32` |
 | `StaleInfo` | struct | `last_bps: u32`, `age_ledgers: u32` |
 | `CoverageStatus` | enum | `Covered(CoveredInfo)`, `Stale(StaleInfo)`, `Uncovered`, `Paused` |
+| `Category` | `u32` enum | `General = 1`, `Auditor = 2`, `Transcriber = 3`, `SupplyPoster = 4`: the tag category of a reporter |
+| `CoverageCertification` | struct | `sac: Address`, `min_bps: u32`, `max_age: u64`, `min_tier: Tier`, `bps: u32`, `certified_at: u64`, `expires_at: u64`, `digest: BytesN<32>` |
 
 `ReserveReport.protocol_version` is `PROTOCOL_VERSION` (currently `1`) at the
 moment the report was stored. It is raised when the rules a report is accepted
@@ -72,6 +74,23 @@ so `1_0000000` is one unit). No floats anywhere. Coverage is basis points:
 `0` bps. Positive results saturate at `u32::MAX`, including when
 `reserves * 10_000` would overflow `i128`. When supply is zero or negative,
 `bps = u32::MAX` (nothing is owed, so nothing is uncovered).
+
+Shared helpers and constants in `plimsoll-types`:
+
+- `grace_seconds(grace_ledgers: u32) -> u64` converts a TTL grace window in
+  ledgers to seconds (`grace_ledgers * SECONDS_PER_LEDGER`, saturating).
+  `DEFAULT_GRACE_LEDGERS = DAY_IN_LEDGERS` is the suggested default window.
+  During the grace window, figures past `max_age` read as stale rather than
+  uncovered; `coverage_status` reports that as `Stale`, while `is_covered`
+  stays a plain `bool`.
+- `Category::for_role(role: Role) -> Category` maps a role to its default
+  category tag (`Auditor`, `Transcriber`, `SupplyPoster`, otherwise
+  `General`). `MAX_REPORTER_TAGS = 5` is the shared cap on the self-assigned
+  `Symbol` tags a reporter may hold.
+- `CoverageCertification` records that an asset met a coverage policy at
+  `certified_at` and stays valid through `expires_at`. Its `digest` binds the
+  figures the ratio came from. `is_valid(now)` is true while
+  `now <= expires_at` and `bps >= min_bps`.
 
 ## Time-locked upgrades
 
