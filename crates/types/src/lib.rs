@@ -2,7 +2,7 @@
 //! cross-contract calls between them.
 #![no_std]
 
-use soroban_sdk::{contractclient, contracttype, Address, Bytes, BytesN, Env, String, Symbol, Vec};
+use soroban_sdk::{contractclient, contracttype, Address, Bytes, BytesN, Env, String, Symbol};
 
 pub mod attestation;
 mod ledger_client;
@@ -48,26 +48,6 @@ pub const MAX_PLAUSIBLE_BPS: u32 = 1_000_000;
 /// it. The registry stores the setting; the coverage ledger applies it when a
 /// reporter posts a figure for an asset for the first time.
 pub const DEFAULT_MAX_REPORTERS_PER_ASSET: u32 = 20;
-/// Most category tags one reporter may hold at once. The registry stores
-/// self-assigned `Symbol` tags; this constant is the shared cap.
-pub const MAX_REPORTER_TAGS: u32 = 5;
-
-/// Default grace window in ledgers: one day at a 5-second close time.
-/// While figures are past `max_age` but inside this window, `is_covered`
-/// reports `Stale` instead of `Uncovered`.
-pub const DEFAULT_GRACE_LEDGERS: u32 = DAY_IN_LEDGERS;
-
-/// Category tag that groups reporters by specialization.
-#[contracttype]
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-#[repr(u32)]
-pub enum Category {
-    General = 1,
-    Auditor = 2,
-    Transcriber = 3,
-    SupplyPoster = 4,
-}
-
 /// What a registered address is allowed to say.
 #[contracttype]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -102,13 +82,6 @@ pub enum RegistryRole {
     Admin = 3,
 }
 
-/// Three tiers exist in ascending order of privilege:
-/// - `Observer`: may read reporter metadata (including fields not publicly
-///   exposed) but may not post reports or modify registry state.
-/// - `Reporter`: may post supply snapshots or reserve reports to the coverage
-///   ledger according to their `Role`; subsumes Observer.
-/// - `Admin`: may assign and revoke roles; subsumes Reporter.
-///
 /// How much weight a reserve report carries. Ordered: higher is stronger.
 #[contracttype]
 #[derive(Clone, Copy, Debug, Eq, PartialEq, PartialOrd, Ord)]
@@ -290,39 +263,6 @@ pub enum CoverageStatus {
     Paused,
 }
 
-/// Extra seconds that figures stay usable as `Stale` past `max_age` when the
-/// ledger's TTL grace window is `grace_ledgers`. One ledger is
-/// [`SECONDS_PER_LEDGER`] seconds.
-pub fn grace_seconds(grace_ledgers: u32) -> u64 {
-    (grace_ledgers as u64).saturating_mul(SECONDS_PER_LEDGER)
-}
-
-/// A certification that an asset met a coverage policy at a point in time.
-///
-/// The certification binds the policy, the ratio at certification time and a
-/// digest of the figures it was issued from, so a holder can check it without
-/// a second call to the ledger. `expires_at` is the end of the grace window.
-#[contracttype]
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct CoverageCertification {
-    pub sac: Address,
-    pub min_bps: u32,
-    pub max_age: u64,
-    pub min_tier: Tier,
-    pub bps: u32,
-    pub certified_at: u64,
-    pub expires_at: u64,
-    pub digest: BytesN<32>,
-}
-
-impl CoverageCertification {
-    /// The certification holds while `now <= expires_at` and its recorded
-    /// ratio still meets `min_bps`.
-    pub fn is_valid(&self, now: u64) -> bool {
-        now <= self.expires_at && self.bps >= self.min_bps
-    }
-}
-
 /// A proposed contract upgrade and the first ledger at which it may execute.
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -409,14 +349,7 @@ pub trait SupplyTokenInterface {
 pub trait CoverageLedgerInterface {
     fn get_supply(env: Env, sac: Address) -> Option<SupplySnapshot>;
     fn coverage(env: Env, sac: Address, min_tier: Tier) -> Option<Coverage>;
-    fn is_covered(
-        env: Env,
-        sac: Address,
-        min_bps: u32,
-        max_age: u64,
-        min_tier: Tier,
-    ) -> CoverageStatus;
-    fn get_coverage_history(env: Env, sac: Address, limit: u32) -> Vec<CoverageSnapshot>;
+    fn is_covered(env: Env, sac: Address, min_bps: u32, max_age: u64, min_tier: Tier) -> bool;
     fn is_covered_at(
         env: Env,
         sac: Address,
